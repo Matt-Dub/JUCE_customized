@@ -124,15 +124,15 @@ struct Oversampling2TimesEquirippleFIR  : public Oversampling<SampleType>::Overs
         coefficientsUp   = *FilterDesign<SampleType>::designFIRLowpassHalfBandEquirippleMethod (normalisedTransitionWidthUp,   stopbandAmplitudedBUp);
         coefficientsDown = *FilterDesign<SampleType>::designFIRLowpassHalfBandEquirippleMethod (normalisedTransitionWidthDown, stopbandAmplitudedBDown);
 
-        auto N = coefficientsUp.getFilterOrder() + 1;
-        stateUp.setSize (static_cast<int> (this->numChannels), static_cast<int> (N));
+        // SoundFingers: the convolution no longer shifts the whole state at
+        // every sample. The even-index taps read a delay line of M input
+        // samples, kept twice (newest first, oldest first), each written twice
+        // into a ring of 2M: two contiguous windows. Same coefficients, same
+        // latency, about twice as fast (analog-dub-fx, issue #13).
+        up.prepare   (coefficientsUp,   this->numChannels);
+        down.prepare (coefficientsDown, this->numChannels);
 
-        N = coefficientsDown.getFilterOrder() + 1;
-        auto Ndiv2 = N / 2;
-        auto Ndiv4 = Ndiv2 / 2;
-
-        stateDown.setSize  (static_cast<int> (this->numChannels), static_cast<int> (N));
-        stateDown2.setSize (static_cast<int> (this->numChannels), static_cast<int> (Ndiv4 + 1));
+        stateDown2.setSize (static_cast<int> (this->numChannels), static_cast<int> ((down.M - 1) / 2 + 1));
 
         position.resize (static_cast<int> (this->numChannels));
     }
@@ -147,8 +147,8 @@ struct Oversampling2TimesEquirippleFIR  : public Oversampling<SampleType>::Overs
     {
         ParentType::reset();
 
-        stateUp.clear();
-        stateDown.clear();
+        up.reset();
+        down.reset();
         stateDown2.clear();
 
         position.fill (0);
@@ -159,37 +159,19 @@ struct Oversampling2TimesEquirippleFIR  : public Oversampling<SampleType>::Overs
         jassert (inputBlock.getNumChannels() <= static_cast<size_t> (ParentType::buffer.getNumChannels()));
         jassert (inputBlock.getNumSamples() * ParentType::factor <= static_cast<size_t> (ParentType::buffer.getNumSamples()));
 
-        // Initialization
-        auto fir = coefficientsUp.getRawCoefficients();
-        auto N = coefficientsUp.getFilterOrder() + 1;
-        auto Ndiv2 = N / 2;
         auto numSamples = inputBlock.getNumSamples();
 
-        // Processing
         for (size_t channel = 0; channel < inputBlock.getNumChannels(); ++channel)
         {
             auto bufferSamples = ParentType::buffer.getWritePointer (static_cast<int> (channel));
-            auto buf = stateUp.getWritePointer (static_cast<int> (channel));
             auto samples = inputBlock.getChannelPointer (channel);
 
             for (size_t i = 0; i < numSamples; ++i)
             {
-                // Input
-                buf[N - 1] = 2 * samples[i];
+                auto newest = up.push (channel, 2 * samples[i]);
 
-                // Convolution
-                auto out = static_cast<SampleType> (0.0);
-
-                for (size_t k = 0; k < Ndiv2; k += 2)
-                    out += (buf[k] + buf[N - k - 1]) * fir[k];
-
-                // Outputs
-                bufferSamples[i << 1] = out;
-                bufferSamples[(i << 1) + 1] = buf[Ndiv2 + 1] * fir[Ndiv2];
-
-                // Shift data
-                for (size_t k = 0; k < N - 2; k += 2)
-                    buf[k] = buf[k + 2];
+                bufferSamples[i << 1] = up.convolve (channel);
+                bufferSamples[(i << 1) + 1] = newest[up.centreDelay] * up.centre;
             }
         }
     }
@@ -199,56 +181,113 @@ struct Oversampling2TimesEquirippleFIR  : public Oversampling<SampleType>::Overs
         jassert (outputBlock.getNumChannels() <= static_cast<size_t> (ParentType::buffer.getNumChannels()));
         jassert (outputBlock.getNumSamples() * ParentType::factor <= static_cast<size_t> (ParentType::buffer.getNumSamples()));
 
-        // Initialization
-        auto fir = coefficientsDown.getRawCoefficients();
-        auto N = coefficientsDown.getFilterOrder() + 1;
-        auto Ndiv2 = N / 2;
-        auto Ndiv4 = Ndiv2 / 2;
+        auto Ndiv4 = (down.M - 1) / 2;
         auto numSamples = outputBlock.getNumSamples();
 
-        // Processing
         for (size_t channel = 0; channel < outputBlock.getNumChannels(); ++channel)
         {
             auto bufferSamples = ParentType::buffer.getWritePointer (static_cast<int> (channel));
-            auto buf = stateDown.getWritePointer (static_cast<int> (channel));
             auto buf2 = stateDown2.getWritePointer (static_cast<int> (channel));
             auto samples = outputBlock.getChannelPointer (channel);
             auto pos = position.getUnchecked (static_cast<int> (channel));
 
             for (size_t i = 0; i < numSamples; ++i)
             {
-                // Input
-                buf[N - 1] = bufferSamples[i << 1];
+                down.push (channel, bufferSamples[i << 1]);
 
-                // Convolution
-                auto out = static_cast<SampleType> (0.0);
+                auto out = down.convolve (channel);
 
-                for (size_t k = 0; k < Ndiv2; k += 2)
-                    out += (buf[k] + buf[N - k - 1]) * fir[k];
-
-                // Output
-                out += buf2[pos] * fir[Ndiv2];
+                out += buf2[pos] * down.centre;
                 buf2[pos] = bufferSamples[(i << 1) + 1];
 
                 samples[i] = out;
 
-                // Shift data
-                for (size_t k = 0; k < N - 2; ++k)
-                    buf[k] = buf[k + 2];
-
-                // Circular buffer
                 pos = (pos == 0 ? Ndiv4 : pos - 1);
             }
 
             position.setUnchecked (static_cast<int> (channel), pos);
         }
-
     }
 
 private:
     //==============================================================================
+    // A half-band FIR's even-index taps over a delay line of M input samples.
+    struct HalfBand
+    {
+        void prepare (const FIR::Coefficients<SampleType>& c, size_t numChannels)
+        {
+            auto N = c.getFilterOrder() + 1;
+            auto Ndiv2 = N / 2;
+            jassert (N % 2 == 1 && Ndiv2 % 2 == 1);
+
+            M = Ndiv2 + 1;
+            K = (Ndiv2 + 1) / 2;
+            centreDelay = (Ndiv2 - 1) / 2;
+
+            auto fir = c.getRawCoefficients();
+            taps.resize (K);
+
+            for (size_t m = 0; m < K; ++m)
+                taps[m] = fir[2 * m];
+
+            centre = fir[Ndiv2];
+
+            newestFirst.setSize (static_cast<int> (numChannels), static_cast<int> (2 * M));
+            oldestFirst.setSize (static_cast<int> (numChannels), static_cast<int> (2 * M));
+            posNewest.assign (numChannels, 0);
+            posOldest.assign (numChannels, 0);
+            reset();
+        }
+
+        void reset()
+        {
+            newestFirst.clear();
+            oldestFirst.clear();
+            std::fill (posNewest.begin(), posNewest.end(), (size_t) 0);
+            std::fill (posOldest.begin(), posOldest.end(), (size_t) 0);
+        }
+
+        // Writes x, returns the window newest first: w[j] = x[n - j].
+        const SampleType* push (size_t channel, SampleType x)
+        {
+            auto& pn = posNewest[channel];
+            pn = (pn == 0 ? M - 1 : pn - 1);
+            auto a = newestFirst.getWritePointer (static_cast<int> (channel));
+            a[pn] = a[pn + M] = x;
+
+            auto& po = posOldest[channel];
+            auto b = oldestFirst.getWritePointer (static_cast<int> (channel));
+            b[po] = b[po + M] = x;
+            po = (po + 1 == M ? 0 : po + 1);
+
+            return a + pn;
+        }
+
+        // Sum over m < K of taps[m] * (x[n - m] + x[n - (M - 1 - m)]).
+        SampleType convolve (size_t channel) const
+        {
+            auto a = newestFirst.getReadPointer (static_cast<int> (channel)) + posNewest[channel];
+            auto b = oldestFirst.getReadPointer (static_cast<int> (channel)) + posOldest[channel];
+            auto t = taps.data();
+
+            SampleType out = 0;
+
+            for (size_t m = 0; m < K; ++m)
+                out += t[m] * (a[m] + b[m]);
+
+            return out;
+        }
+
+        size_t M = 0, K = 0, centreDelay = 0;
+        SampleType centre = 0;
+        std::vector<SampleType> taps;
+        AudioBuffer<SampleType> newestFirst, oldestFirst;
+        std::vector<size_t> posNewest, posOldest;
+    };
+
     FIR::Coefficients<SampleType> coefficientsUp, coefficientsDown;
-    AudioBuffer<SampleType> stateUp, stateDown, stateDown2;
+    HalfBand up, down;
+    AudioBuffer<SampleType> stateDown2;
     Array<size_t> position;
 
     //==============================================================================
