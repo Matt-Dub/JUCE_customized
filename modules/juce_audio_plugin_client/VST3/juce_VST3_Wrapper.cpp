@@ -938,6 +938,13 @@ public:
         jassertfalse;
        #endif
 
+       #if HISE_FL_DIAG
+        if (auto* flDiagInstance = getPluginInstance())
+        {
+            JUCE_FL_DIAG_LOG (flDiagInstance, "vst3 setComponentState");
+            fldiag::startFastWindow();
+        }
+       #endif
         if (auto* pluginInstance = getPluginInstance())
         {
             for (auto vstParamId : audioProcessor->getParamIDs())
@@ -1155,6 +1162,13 @@ public:
     //==============================================================================
     IPlugView* PLUGIN_API createView (const char* name) override
     {
+       #if HISE_FL_DIAG
+        if (auto* flDiagInstance = getPluginInstance())
+        {
+            JUCE_FL_DIAG_LOG (flDiagInstance, "vst3 createView(hasActiveEditor)", { (int64) (flDiagInstance->getActiveEditor() != nullptr) });
+            fldiag::startFastWindow();
+        }
+       #endif
         if (auto* pluginInstance = getPluginInstance())
         {
             const auto mayCreateEditor = pluginInstance->hasEditor()
@@ -1308,6 +1322,9 @@ private:
 
     void restartComponentOnMessageThread (int32 flags) override
     {
+       #if HISE_FL_DIAG
+        JUCE_FL_DIAG_LOG (getPluginInstance(), "vst3 restartComponent(flags,hasHandler)", { (int64) flags, (int64) (componentHandler != nullptr) });
+       #endif
         if ((flags & pluginShouldBeMarkedDirtyFlag) != 0)
             setDirty (true);
 
@@ -1659,6 +1676,10 @@ private:
 
         tresult PLUGIN_API attached (void* parent, FIDString type) override
         {
+           #if HISE_FL_DIAG
+            JUCE_FL_DIAG_LOG (&pluginInstance, "vst3 view attached");
+            fldiag::startFastWindow();
+           #endif
             if (parent == nullptr || isPlatformTypeSupported (type) == kResultFalse)
                 return kResultFalse;
 
@@ -1697,6 +1718,9 @@ private:
 
         tresult PLUGIN_API removed() override
         {
+           #if HISE_FL_DIAG
+            JUCE_FL_DIAG_LOG (&pluginInstance, "vst3 view removed");
+           #endif
             if (component != nullptr)
             {
                #if JUCE_WINDOWS
@@ -2341,6 +2365,9 @@ public:
     //==============================================================================
     tresult PLUGIN_API setActive (TBool state) override
     {
+       #if HISE_FL_DIAG
+        JUCE_FL_DIAG_LOG (pluginInstance, "vst3 setActive(state)", { (int64) state });
+       #endif
         if (! state)
         {
             getPluginInstance().releaseResources();
@@ -2640,6 +2667,10 @@ public:
 
     tresult PLUGIN_API setState (IBStream* state) override
     {
+       #if HISE_FL_DIAG
+        JUCE_FL_DIAG_LOG (pluginInstance, "vst3 setState");
+        fldiag::startFastWindow();
+       #endif
         if (state == nullptr)
             return kInvalidArgument;
 
@@ -2806,6 +2837,9 @@ public:
     tresult PLUGIN_API getBusInfo (Vst::MediaType type, Vst::BusDirection dir,
                                    Steinberg::int32 index, Vst::BusInfo& info) override
     {
+       #if HISE_FL_DIAG
+        JUCE_FL_DIAG_LOG (pluginInstance, "vst3 getBusInfo(type,dir,index)", { (int64) type, (int64) dir, (int64) index });
+       #endif
         if (type == Vst::kAudio)
         {
             if (index < 0 || index >= getNumAudioBuses (dir == Vst::kInput))
@@ -2899,6 +2933,9 @@ public:
 
     tresult PLUGIN_API activateBus (Vst::MediaType type, Vst::BusDirection dir, Steinberg::int32 index, TBool state) override
     {
+       #if HISE_FL_DIAG
+        JUCE_FL_DIAG_LOG (pluginInstance, "vst3 activateBus(type,dir,index,state)", { (int64) type, (int64) dir, (int64) index, (int64) state });
+       #endif
         if (type == Vst::kEvent)
         {
            #if JucePlugin_WantsMidiInput
@@ -2940,7 +2977,14 @@ public:
                     return kResultFalse;
                #endif
 
+               #if HISE_FL_DIAG
+                const auto flDiagAccepted = bus->enable (state != 0);
+                JUCE_FL_DIAG_LOG (pluginInstance, "vst3 activateBus result(dir,index,state,accepted,enabledNow)",
+                                  { (int64) dir, (int64) index, (int64) state, (int64) flDiagAccepted, (int64) bus->isEnabled() });
+                return flDiagAccepted ? kResultTrue : kResultFalse;
+               #else
                 return bus->enable (state != 0) ? kResultTrue : kResultFalse;
+               #endif
             }
         }
 
@@ -2974,6 +3018,10 @@ public:
     tresult PLUGIN_API setBusArrangements (Vst::SpeakerArrangement* inputs, Steinberg::int32 numIns,
                                            Vst::SpeakerArrangement* outputs, Steinberg::int32 numOuts) override
     {
+       #if HISE_FL_DIAG
+        JUCE_FL_DIAG_LOG (pluginInstance, "vst3 setBusArrangements(numIns,numOuts,out0)",
+                          { (int64) numIns, (int64) numOuts, numOuts > 0 ? (int64) outputs[0] : (int64) -1 });
+       #endif
         auto numInputBuses  = pluginInstance->getBusCount (true);
         auto numOutputBuses = pluginInstance->getBusCount (false);
 
@@ -2994,7 +3042,14 @@ public:
             return kResultFalse;
        #endif
 
+       #if HISE_FL_DIAG
+        const auto flDiagAccepted = pluginInstance->setBusesLayoutWithoutEnabling (requested);
+        JUCE_FL_DIAG_LOG (pluginInstance, "vst3 setBusArrangements result(accepted,totalOut,mainOut)",
+                          { (int64) flDiagAccepted, (int64) pluginInstance->getTotalNumOutputChannels(), (int64) pluginInstance->getMainBusNumOutputChannels() });
+        return flDiagAccepted ? kResultTrue : kResultFalse;
+       #else
         return pluginInstance->setBusesLayoutWithoutEnabling (requested) ? kResultTrue : kResultFalse;
+       #endif
     }
 
     tresult PLUGIN_API getBusArrangement (Vst::BusDirection dir, Steinberg::int32 index, Vst::SpeakerArrangement& arr) override
@@ -3023,6 +3078,11 @@ public:
 
     tresult PLUGIN_API setupProcessing (Vst::ProcessSetup& newSetup) override
     {
+       #if HISE_FL_DIAG
+        JUCE_FL_DIAG_LOG (pluginInstance, "vst3 setupProcessing(maxBlock,mode,sampleSize) | sampleRate",
+                          { (int64) newSetup.maxSamplesPerBlock, (int64) newSetup.processMode, (int64) newSetup.symbolicSampleSize },
+                          { (float) newSetup.sampleRate });
+       #endif
         ScopedInSetupProcessingSetter inSetupProcessingSetter (juceVST3EditController);
 
         if (canProcessSampleSize (newSetup.symbolicSampleSize) != kResultTrue)
@@ -3043,6 +3103,9 @@ public:
 
     tresult PLUGIN_API setProcessing (TBool state) override
     {
+       #if HISE_FL_DIAG
+        JUCE_FL_DIAG_LOG (pluginInstance, "vst3 setProcessing(state)", { (int64) state });
+       #endif
         if (! state)
             getPluginInstance().reset();
 
@@ -3341,6 +3404,9 @@ private:
 
         if (int totalChans = jmax (totalOutputChans, totalInputChans))
             buffer.setDataToReferTo (channelList.getRawDataPointer(), totalChans, (int) data.numSamples);
+       #if HISE_FL_DIAG
+        flDiagBeforeProcess (data, buffer);
+       #endif
 
         {
             const ScopedLock sl (pluginInstance->getCallbackLock());
@@ -3365,6 +3431,12 @@ private:
                     else
                         pluginInstance->processBlock (buffer, midiBuffer);
                 }
+               #if HISE_FL_DIAG
+                else
+                {
+                    ++flDiagNumSkippedBlocks;
+                }
+               #endif
             }
 
            #if JUCE_DEBUG && (! JucePlugin_ProducesMidiOutput)
@@ -3386,6 +3458,10 @@ private:
            #endif
         }
 
+       #if HISE_FL_DIAG
+        flDiagAfterProcess (data, buffer, totalOutputChans);
+       #endif
+
         if (auto* changes = data.outputParameterChanges)
         {
             comPluginInstance->forAllChangedParameters ([&] (Vst::ParamID paramID, float value)
@@ -3400,6 +3476,148 @@ private:
             });
         }
     }
+
+   #if HISE_FL_DIAG
+    //==============================================================================
+    template <typename FloatType>
+    void flDiagBeforeProcess (Vst::ProcessData& data, const AudioBuffer<FloatType>& buffer) noexcept
+    {
+        if (data.inputEvents != nullptr)
+            flDiagNumHostEvents += data.inputEvents->getEventCount();
+        else
+            ++flDiagNumBlocksWithoutEventList;
+
+        for (const auto flDiagMidi : midiBuffer)
+        {
+            ++flDiagNumMidiEvents;
+
+            if (flDiagMidi.numBytes >= 3 && (flDiagMidi.data[0] & 0xf0) == 0x90 && flDiagMidi.data[2] > 0)
+                ++flDiagNumNoteOns;
+        }
+
+        for (int c = 0; c < jmin (2, buffer.getNumChannels()); ++c)
+            flDiagPeakBus0Before = jmax (flDiagPeakBus0Before, (float) buffer.getMagnitude (c, 0, buffer.getNumSamples()));
+    }
+
+    template <typename FloatType>
+    void flDiagAfterProcess (Vst::ProcessData& data, const AudioBuffer<FloatType>& buffer, int totalOutputChans) noexcept
+    {
+        const auto numChannels = buffer.getNumChannels();
+        const auto numSamples = buffer.getNumSamples();
+
+        ++flDiagNumBlocks;
+        flDiagMinBlock = jmin (flDiagMinBlock, numSamples);
+        flDiagMaxBlock = jmax (flDiagMaxBlock, numSamples);
+
+        if (pluginInstance->isSuspended())
+            ++flDiagNumSuspendedBlocks;
+
+        if (isBypassed())
+            ++flDiagNumBypassedBlocks;
+
+        for (int c = 0; c < numChannels; ++c)
+        {
+            const auto channelPeak = (float) buffer.getMagnitude (c, 0, numSamples);
+
+            if (c < 2)
+            {
+                flDiagPeakBus0After = jmax (flDiagPeakBus0After, channelPeak);
+
+                auto* samples = buffer.getReadPointer (c);
+
+                for (int i = 0; i < numSamples; ++i)
+                    if (! juce_isfinite ((float) samples[i]))
+                        ++flDiagNumNonFiniteBus0;
+            }
+            else if (channelPeak > flDiagPeakOthers)
+            {
+                flDiagPeakOthers = channelPeak;
+                flDiagLoudestOther = c;
+            }
+        }
+
+        // Read from the host's own bus pointers: this is what FL really receives
+        if (data.numOutputs > 0 && data.outputs[0].numChannels >= 2)
+        {
+            if (auto** hostBus0 = getPointerForAudioBus<FloatType> (data.outputs[0]))
+            {
+                for (int c = 0; c < 2; ++c)
+                {
+                    if (hostBus0[c] != nullptr)
+                    {
+                        for (int i = 0; i < (int) data.numSamples; ++i)
+                            flDiagPeakHostBus0 = jmax (flDiagPeakHostBus0, (float) std::abs (hostBus0[c][i]));
+                    }
+                }
+            }
+        }
+
+        if (! fldiag::shouldEmit (flDiagLastEmitMs))
+            return;
+
+        // Does the host hand out the same memory for bus 0 and another output?
+        int64 numAliasesOfBus0 = 0;
+        int64 firstAliasOfBus0 = -1;
+
+        for (int c = 2; c < numChannels; ++c)
+        {
+            if (buffer.getReadPointer (c) == buffer.getReadPointer (0) || buffer.getReadPointer (c) == buffer.getReadPointer (1))
+            {
+                ++numAliasesOfBus0;
+
+                if (firstAliasOfBus0 == -1)
+                    firstAliasOfBus0 = c;
+            }
+        }
+
+        int64 enabledOutputBusMask = 0;
+
+        for (int b = 0; b < jmin (pluginInstance->getBusCount (false), 62); ++b)
+            if (auto* bus = pluginInstance->getBus (false, b))
+                if (bus->isEnabled())
+                    enabledOutputBusMask |= ((int64) 1 << b);
+
+        int64 otherSilenceFlags = 0;
+
+        for (int b = 1; b < data.numOutputs; ++b)
+            otherSilenceFlags |= (int64) data.outputs[b].silenceFlags;
+
+        JUCE_FL_DIAG_LOG (pluginInstance, "proc blocks(n,skipped,suspended,bypassed,minBlock,maxBlock)",
+                          { flDiagNumBlocks, flDiagNumSkippedBlocks, flDiagNumSuspendedBlocks, flDiagNumBypassedBlocks, (int64) flDiagMinBlock, (int64) flDiagMaxBlock });
+
+        JUCE_FL_DIAG_LOG (pluginInstance, "proc midi(hostEvents,noEventList,midiBusOn,midiEvents,noteOns)",
+                          { flDiagNumHostEvents, flDiagNumBlocksWithoutEventList, (int64) (isMidiInputBusEnabled ? 1 : 0), flDiagNumMidiEvents, flDiagNumNoteOns });
+
+        JUCE_FL_DIAG_LOG (pluginInstance, "proc buses(vstOutputs,bus0Chans,totalOut,pluginOut,mainOut,enabledMask)",
+                          { (int64) data.numOutputs, data.numOutputs > 0 ? (int64) data.outputs[0].numChannels : (int64) -1,
+                            (int64) totalOutputChans, (int64) pluginInstance->getTotalNumOutputChannels(),
+                            (int64) pluginInstance->getMainBusNumOutputChannels(), enabledOutputBusMask });
+
+        JUCE_FL_DIAG_LOG (pluginInstance, "proc bus0 flags(silenceBus0,silenceOthers,aliases,firstAlias,nonFinite,loudestOther)",
+                          { data.numOutputs > 0 ? (int64) data.outputs[0].silenceFlags : (int64) -1, otherSilenceFlags,
+                            numAliasesOfBus0, firstAliasOfBus0, flDiagNumNonFiniteBus0, (int64) flDiagLoudestOther });
+
+        JUCE_FL_DIAG_LOG (pluginInstance, "proc bus0 ptrs(ch0,ch1)",
+                          { numChannels > 0 ? (int64) (pointer_sized_int) buffer.getReadPointer (0) : (int64) 0,
+                            numChannels > 1 ? (int64) (pointer_sized_int) buffer.getReadPointer (1) : (int64) 0 });
+
+        JUCE_FL_DIAG_LOG (pluginInstance, "proc peaks | bus0Before,bus0After,hostBus0,others", {},
+                          { flDiagPeakBus0Before, flDiagPeakBus0After, flDiagPeakHostBus0, flDiagPeakOthers });
+
+        flDiagNumBlocks = flDiagNumSkippedBlocks = flDiagNumSuspendedBlocks = flDiagNumBypassedBlocks = flDiagNumNonFiniteBus0 = 0;
+        flDiagNumHostEvents = flDiagNumBlocksWithoutEventList = flDiagNumMidiEvents = flDiagNumNoteOns = 0;
+        flDiagMinBlock = std::numeric_limits<int>::max();
+        flDiagMaxBlock = 0;
+        flDiagPeakBus0Before = flDiagPeakBus0After = flDiagPeakHostBus0 = flDiagPeakOthers = 0.0f;
+        flDiagLoudestOther = -1;
+    }
+
+    double flDiagLastEmitMs = 0.0;
+    int64 flDiagNumBlocks = 0, flDiagNumSkippedBlocks = 0, flDiagNumSuspendedBlocks = 0, flDiagNumBypassedBlocks = 0, flDiagNumNonFiniteBus0 = 0;
+    int64 flDiagNumHostEvents = 0, flDiagNumBlocksWithoutEventList = 0, flDiagNumMidiEvents = 0, flDiagNumNoteOns = 0;
+    int flDiagMinBlock = std::numeric_limits<int>::max(), flDiagMaxBlock = 0, flDiagLoudestOther = -1;
+    float flDiagPeakBus0Before = 0.0f, flDiagPeakBus0After = 0.0f, flDiagPeakHostBus0 = 0.0f, flDiagPeakOthers = 0.0f;
+   #endif
 
     //==============================================================================
     template <typename FloatType>
